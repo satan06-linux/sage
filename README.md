@@ -2,6 +2,8 @@
 
 **Research before reasoning. Verify before execution.**
 
+[![CI](https://github.com/satan06-linux/sage/actions/workflows/ci.yml/badge.svg)](https://github.com/satan06-linux/sage/actions/workflows/ci.yml) [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Sage is a free, local-first pre-execution research engine for AI agents. It discovers potentially relevant public repositories, inspects accessible public webpages, searches a local project without uploading its source, and compiles a bounded evidence packet with traceable provenance.
 
 > **Status: 0.2.0 alpha.** This release adds a project-aware preflight workflow, conservative prior-art discovery, a deterministic context compiler, local SQLite receipts, an optional MCP server, and a CI test matrix. It does not claim that metadata proves code correctness, and it does not execute downloaded code.
@@ -129,6 +131,7 @@ Every repository candidate currently has `verification_status: metadata_only`. T
 - Local project files are scanned on the machine running Sage. Their contents are not uploaded.
 - In non-local-only preflight mode, a short keyword query derived from the task is sent to GitHub repository search, and up to three public repository READMEs may be fetched. If `GITHUB_TOKEN` is configured, a public code-search query is also attempted and up to two matching source files may be fetched. Use `--local-only` to prevent all GitHub requests.
 - Explicit `--source-url` pages are fetched from the network.
+- **MCP host privacy:** Sage does not upload local project files to GitHub or to a Sage server. However, an MCP host may forward excerpts returned by Sage to the model provider it uses. For strict local processing, use a local model and review your host's data-handling settings.
 - Receipts are stored locally under `.sage/receipts.sqlite3` inside the selected project directory. Avoid committing this directory; it is included in `.gitignore`.
 - Never put GitHub tokens, cookies, private keys or secrets in task descriptions.
 
