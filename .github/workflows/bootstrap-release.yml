@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - ".sage-bootstrap/source-bundle.zip.b64"
+      - ".sage-bootstrap/part-*.b64"
 
 permissions:
   contents: write
@@ -32,7 +32,11 @@ jobs:
           import zipfile
 
           root = pathlib.Path.cwd().resolve()
-          encoded = (root / ".sage-bootstrap/source-bundle.zip.b64").read_text()
+          bootstrap = root / ".sage-bootstrap"
+          parts = sorted(bootstrap.glob("part-*.b64"))
+          if len(parts) != 6:
+              raise SystemExit(f"Expected six archive parts, found {len(parts)}")
+          encoded = "".join(part.read_text().strip() for part in parts)
           archive_bytes = base64.b64decode(encoded, validate=True)
 
           with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
@@ -49,9 +53,9 @@ jobs:
                   destination.parent.mkdir(parents=True, exist_ok=True)
                   destination.write_bytes(archive.read(entry))
 
-          # Remove the one-time bootstrap payload and workflow from the final repo.
-          (root / ".sage-bootstrap/source-bundle.zip.b64").unlink()
-          (root / ".sage-bootstrap").rmdir()
+          for part in parts:
+              part.unlink()
+          bootstrap.rmdir()
           (root / ".github/workflows/bootstrap-release.yml").unlink()
           PY
 
