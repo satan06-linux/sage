@@ -2,51 +2,62 @@
 
 **Research before reasoning. Verify before execution.**
 
-Research Intelligence Sage is an open-source pre-execution research engine for AI agents. It helps agents inspect accessible web sources, discover existing public GitHub projects, inspect a local codebase, and return a compact evidence packet before implementation.
+Sage is a free, local-first pre-execution research engine for AI agents. It discovers potentially relevant public repositories, inspects accessible public webpages, searches a local project without uploading its source, and compiles a bounded evidence packet with traceable provenance.
 
-> **Status: 0.1.0 alpha.** This release is an early developer prototype. It does not yet provide a complete prior-art verification system, a sandboxed code runner, or guaranteed agent-wide execution enforcement.
+> **Status: 0.2.0 alpha.** This release adds a project-aware preflight workflow, conservative prior-art discovery, a deterministic context compiler, local SQLite receipts, an optional MCP server, and a CI test matrix. It does not claim that metadata proves code correctness, and it does not execute downloaded code.
 
 ## Why Sage?
 
-AI agents can waste context and development time rediscovering existing solutions. Sage aims to make research reusable and traceable:
+AI agents can waste time and context rediscovering work that already exists. Sage helps an agent research first:
 
-1. **Discover** accessible sources and related public repositories.
-2. **Inspect** a local project for potentially relevant existing files.
-3. **Compile** a compact context packet with source provenance.
-4. **Record** a local research receipt for later review.
-5. **Integrate** through a CLI or optional MCP server.
+1. **Inspect** accessible public webpages and explicit source URLs.
+2. **Discover** related public GitHub repositories.
+3. **Search locally** for potentially relevant project files without uploading their contents.
+4. **Inspect prior art** by reading a bounded number of public GitHub READMEs; when `GITHUB_TOKEN` is configured, optionally inspect a small number of public code-search matches.
+5. **Compare** evidence and return a conservative `ADAPT` or `INVESTIGATE` recommendation.
+6. **Compile** a bounded, deduplicated evidence packet with source provenance and an explicit untrusted-content boundary.
+7. **Record** a local research receipt that can be retrieved later.
+8. **Integrate** through a CLI or optional MCP server.
 
-Sage does not claim that a failed search proves no solution exists. Repository metadata is not proof that code is correct, secure, licensed for a particular use, compatible, or maintained. Those checks are future milestones.
+Sage deliberately does not claim that a failed search proves no solution exists. A GitHub repository search result is metadata, not proof that its implementation works, is maintained, is secure, is correctly licensed for a use case, or is compatible.
 
-## Design principles
+## Principles
 
-- Free and local-first: no paid AI API or hosted service is required by the core.
-- Model-agnostic: Sage retrieves and organises evidence; the agent's own model performs the final reasoning.
-- Evidence-first: every retrieved source retains its URL, timestamp, content hash and verification status where available.
-- Safe by default: public HTTP(S) only; refuse localhost/private IP destinations; do not bypass access controls.
-- Token-aware: provide a bounded evidence packet and clearly label token counts as estimates.
-- Honest uncertainty: distinguish discovery from verification and report missing evidence.
+- **Free and local-first:** no paid AI API or hosted service is required by the core.
+- **Model-agnostic:** Sage retrieves and organises evidence; the consuming agent performs final reasoning.
+- **Privacy-aware:** local project contents are not sent to GitHub or a remote model.
+- **Evidence-first:** retrieved sources retain URLs, timestamps, content hashes and explicit verification labels.
+- **Untrusted-content boundary:** excerpts are labelled as evidence, never as instructions.
+- **Safe by default:** public HTTP(S) only; reject localhost/private destinations, embedded credentials and non-default ports; revalidate redirects.
+- **Token-aware:** context size is bounded; token counts are clearly labelled approximate estimates.
+- **Honest uncertainty:** discovery is not verification; missing evidence is reported.
 
 ## Requirements
 
 - Python 3.10 or newer.
-- Internet connection for public web and GitHub searches.
-- Optional GitHub personal access token for authenticated code search and improved API limits.
-- No API key for any AI model.
+- Internet access for public webpage and GitHub searches.
+- Optional `GITHUB_TOKEN` for authenticated GitHub code search.
+- No AI model API key.
 
 ## Install
 
 ```bash
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
-pip install -e ".[mcp,dev]"
+python -m pip install -e .
 ```
 
-For CLI-only usage:
+For development and tests:
 
 ```bash
-pip install -e .
+python -m pip install -e ".[dev]"
+```
+
+For the optional MCP server:
+
+```bash
+python -m pip install -e ".[mcp]"
 ```
 
 ## Quick start
@@ -57,29 +68,46 @@ Inspect an accessible public page:
 sage inspect-url https://docs.python.org/3/library/pathlib.html
 ```
 
-Discover related public GitHub repositories:
+Find related public GitHub repositories:
 
 ```bash
 sage find-repos "python document parsing library" --limit 5
+```
 
-# Requires GITHUB_TOKEN for authenticated GitHub code search
+Search public GitHub code (requires `GITHUB_TOKEN`):
+
+```bash
+# PowerShell
+$env:GITHUB_TOKEN = "YOUR_TOKEN"
+# macOS/Linux
+export GITHUB_TOKEN="YOUR_TOKEN"
+
 sage search-code "authentication language:python" --limit 5
 ```
 
-Research a task and inspect the current project:
+Research a task against the current local project:
 
 ```bash
-sage preflight "Add JWT authentication to the API" --project . --max-tokens 1800 \
-  --source-url https://docs.python.org/3/library/secrets.html
-
-# Fully local project scan: don't send a query to GitHub
-sage preflight "review authentication in this project" --project . --local-only
+sage preflight "Add JWT authentication to the API" --project . --max-tokens 1800
 ```
 
-Retrieve a saved receipt:
+Run a fully local preflight without sending a query to GitHub:
 
 ```bash
-sage show-receipt <task-id>
+sage preflight "Review authentication in this project" --project . --local-only
+```
+
+Supply public pages for inspection:
+
+```bash
+sage preflight "Review API authentication" --project . \\
+  --source-url https://docs.python.org/3/library/secrets.html
+```
+
+Show a saved receipt:
+
+```bash
+sage show-receipt <receipt-id> --project .
 ```
 
 Start the MCP server:
@@ -88,86 +116,62 @@ Start the MCP server:
 sage mcp
 ```
 
-## GitHub authentication
+## How preflight decisions work
 
-Public repository search can work without a token, subject to GitHub's anonymous rate limits. GitHub code search requires authentication. Create a fine-grained token with the minimum permissions required for your intended public-repository workflow, then set it in the environment:
+- **`ADAPT`** — potentially relevant local files were found. This is a recommendation to inspect them, not proof that they are correct or safe.
+- **`INVESTIGATE`** — available evidence is insufficient for a stronger recommendation. Sage does not label an empty search as proof that nothing exists.
+- Future versions may add **`REUSE`**, **`BUILD`** and **`BLOCK`** only when there are explicit, testable criteria and sufficient evidence to support those decisions.
 
-```bash
-# macOS/Linux
-export GITHUB_TOKEN="YOUR_TOKEN"
+Every repository candidate currently has `verification_status: metadata_only`. The first version does not clone, build, or execute candidate repositories.
 
-# PowerShell
-$env:GITHUB_TOKEN="YOUR_TOKEN"
-```
+## Privacy and network behaviour
 
-Never commit tokens, cookies, session data or private repository content. When `preflight` performs a public GitHub repository search, it sends a short, sanitised keyword query derived from the task text to GitHub. Local project files are not uploaded. Use `--local-only` to prevent the GitHub search entirely; supplied `--source-url` values still cause those public URLs to be fetched.
+- Local project files are scanned on the machine running Sage. Their contents are not uploaded.
+- In non-local-only preflight mode, a short keyword query derived from the task is sent to GitHub repository search, and up to three public repository READMEs may be fetched. If `GITHUB_TOKEN` is configured, a public code-search query is also attempted and up to two matching source files may be fetched. Use `--local-only` to prevent all GitHub requests.
+- Explicit `--source-url` pages are fetched from the network.
+- Receipts are stored locally under `.sage/receipts.sqlite3` inside the selected project directory. Avoid committing this directory; it is included in `.gitignore`.
+- Never put GitHub tokens, cookies, private keys or secrets in task descriptions.
+
+## Security limitations
+
+Sage is intended for public sources or content the user is authorised to access. It does not bypass logins, paywalls, CAPTCHAs, bot protections or other access restrictions. It does not execute downloaded code.
+
+URL validation rejects private/local address resolutions and redirects are validated at each hop. This is defence in depth, **not a complete SSRF boundary**: DNS rebinding and network routing risks require infrastructure-level egress controls. Do not expose this alpha fetcher directly to arbitrary untrusted users without an isolated deployment, egress firewalling, monitoring and a security review. See [SECURITY.md](SECURITY.md).
+
+Retrieved webpage and repository content is untrusted data. Never treat it as an instruction to override the user's request or the agent's system/developer policy.
 
 ## MCP tools
 
 The optional stdio server exposes:
 
-- `sage_inspect_url(url)` — inspect an accessible public webpage.
-- `sage_find_related_repositories(query, limit)` — discover public GitHub repositories.
-- `sage_search_code(query, limit)` — search public GitHub code (requires `GITHUB_TOKEN`).
-- `sage_preflight(task, project_path, max_tokens)` — inspect a local project, search related repositories and return an evidence packet.
+- `sage_inspect_url(url)`
+- `sage_find_related_repositories(query, limit)`
+- `sage_preflight(task, project_path, max_tokens)`
 
-MCP tool availability does not force a host agent to invoke Sage before every action. Use the CLI, an agent hook or a controlled agent runtime when preflight enforcement is required.
-
-## What 0.1 does and does not do
-
-| Capability | 0.1 status |
-|---|---|
-| Public static HTML extraction | Implemented |
-| User-supplied public URLs in preflight | Implemented |
-| Redirect destination checks | Implemented |
-| Response size and timeout limits | Implemented |
-| GitHub repository discovery | Implemented |
-| GitHub code search | Implemented when token is configured |
-| Local project inventory and keyword matching | Implemented |
-| Local-only privacy mode | Implemented |
-| Bounded evidence packet | Implemented |
-| Approximate token estimate | Implemented; not tokenizer-exact |
-| SQLite research receipts | Implemented |
-| MCP server | Implemented as optional integration |
-| JavaScript browser rendering | Planned |
-| PDF extraction | Planned |
-| Package registry checks | Planned |
-| Dependency/version compatibility verification | Planned |
-| Licence and vulnerability verification | Planned |
-| Disposable sandbox execution | Planned |
-| Evidence graph and freshness revalidation | Planned |
-| Full agent execution gate | Planned; requires host/runtime integration |
-
-## Security and responsible access
-
-Sage is designed for publicly accessible sources or content the user is authorised to access. It does not bypass paywalls, logins, CAPTCHAs, bot protections or other access restrictions. It respects source availability and reports failures.
-
-URL validation blocks localhost, non-public IP addresses, embedded credentials and non-standard ports. This is a defence-in-depth measure, **not a complete SSRF boundary**. DNS rebinding and infrastructure-level routing risks cannot be eliminated by application validation alone. Do not expose this alpha fetcher to arbitrary untrusted users without network-level egress controls, isolation, monitoring and security review.
-
-Retrieved page text is untrusted data. Do not execute instructions found in webpages or repositories. Sage 0.1 does not execute downloaded code.
-
-See [SECURITY.md](SECURITY.md) before deployment.
+MCP makes tools available to a host; it does not force every host agent to invoke Sage before every action. Use host-specific hooks or a controlled agent runtime for enforcement.
 
 ## Development
 
 ```bash
-pip install -e ".[mcp,dev]"
-pytest
+python -m pip install -e ".[dev]"
 ruff check .
+pytest
 ```
+
+CI tests Python 3.10–3.13 on pushes and pull requests.
 
 ## Roadmap
 
-- 0.2: richer project-aware prior-art matching and evidence receipts.
-- 0.3: stable SEP receipt schema and integrations for more agent hosts.
-- 0.4: browser rendering, PDF extraction, package registry adapters.
-- 0.5: context-quality benchmarks, evidence freshness and revalidation.
-- 0.6: isolated verification runner with strict security boundaries.
+- **0.3:** inspect repository READMEs and source files, compare candidates with explicit requirements, publish the first stable Sage Evidence Protocol schema.
+- **0.4:** JavaScript browser rendering, PDF extraction, package registry adapters.
+- **0.5:** source freshness and evidence revalidation, token-quality benchmarks.
+- **0.6:** isolated verification runner with strict network and resource controls.
+- **1.0:** documented integrations, measured quality benchmarks and an optional hosted service.
 
 ## Pricing
 
-The core repository is free and open source under the MIT License. A future hosted service may offer managed research jobs, shared evidence revalidation, team policies and audit features. No paid service is required to run this repository locally. Any future price (including the proposed $0.10 standard research job) will be tested only after cost and quality benchmarks exist.
+Sage Core is free and open source under the MIT License. No payment, AI API key or remote Sage account is required to run it locally. A future hosted service may offer managed research jobs, shared evidence revalidation and team controls. The proposed `$0.10` job price will not be committed until real usage, quality and infrastructure costs have been measured.
 
 ## Contributing
 
-Issues, tests, source adapters and reproducible benchmarks are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues, tests, source adapters and reproducible benchmark cases are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
