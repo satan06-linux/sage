@@ -61,6 +61,11 @@ jobs:
           for part in bootstrap.iterdir():
               part.unlink()
           bootstrap.rmdir()
+          # Add the CI workflow separately through the connected GitHub app,
+          # whose repository permission includes workflow-file writes.
+          ci_workflow = root / ".github/workflows/ci.yml"
+          if ci_workflow.exists():
+              ci_workflow.unlink()
           (root / ".github/workflows/bootstrap-release.yml").unlink()
           PY
 
