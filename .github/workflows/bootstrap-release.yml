@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - ".sage-bootstrap/part-*.b64"
+      - ".sage-bootstrap/part-05.b64"
 
 permissions:
   contents: write
